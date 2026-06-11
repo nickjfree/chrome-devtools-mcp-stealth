@@ -101,8 +101,8 @@ export const cliOptions = {
   stealthEvasions: {
     type: 'boolean',
     description:
-      'Inject JS fingerprint evasions (navigator.webdriver, plugins, WebGL, etc.) into every page. On by default; use --no-stealth-evasions for a nodriver-style "inject nothing" approach that some top-tier sensor WAFs prefer (the launch-flag and Runtime.enable-leak fixes still apply). Ignored when --no-stealth.',
-    default: true,
+      'Inject JS fingerprint evasions (navigator.webdriver, plugins, WebGL, etc.) into every page. OFF by default: against a real browser the launch-flag drop + Runtime.enable fix + permission grant already cover detection, and top-tier sensor WAFs (Akamai-class) flag the injected patches as tampering and fail the challenge. Enable with --stealth-evasions only when you need to fill headless fingerprint gaps against simpler detectors. Ignored when --no-stealth.',
+    default: false,
   },
   stealthRuntimeMode: {
     type: 'string',

@@ -553,9 +553,10 @@ export class McpContext implements Context {
     if (!this.#options.stealth) {
       return;
     }
-    // The JS evasion bundle can be disabled (--no-stealth-evasions) for a
-    // nodriver-style "inject nothing" approach; the UA fix below still applies.
-    if (this.#options.stealthEvasions !== false) {
+    // The JS evasion bundle is OFF by default: top sensor WAFs flag the injected
+    // patches as tampering and fail the challenge (nodriver injects nothing). Opt
+    // in with --stealth-evasions for headless gap-filling. The UA fix still applies.
+    if (this.#options.stealthEvasions === true) {
       await applyStealthToPage(page);
     }
     const realUserAgent = await this.browser.userAgent();

@@ -30,13 +30,15 @@ Five layers, in rough order of importance:
    so the page **hangs**. Granting geolocation/notifications/etc. up-front (paired with the 0,0
    geolocation override) lets the API resolve immediately with no blocking prompt. **Launch + connect.**
 
-4. **Injects fingerprint evasions** ([src/stealth/evasions.ts](src/stealth/evasions.ts)) into
-   every page via `Page.addScriptToEvaluateOnNewDocument`: `navigator.webdriver`, `window.chrome`,
-   `permissions.query`, and headless-only gaps (`plugins`/`languages` filled only when empty,
-   WebGL vendor/renderer rewritten only when it reports a software renderer). Consistency-preserving
-   by design, so it is safe against a real browser over CDP. **Works on launch and connect.**
-   Disable with `--no-stealth-evasions` for a nodriver-style "inject nothing" approach (some
-   top-tier sensor WAFs prefer it; the other four layers still apply).
+4. **Fingerprint evasions** ([src/stealth/evasions.ts](src/stealth/evasions.ts)) —
+   **OFF by default.** When enabled (`--stealth-evasions`) it injects `navigator.webdriver`,
+   `window.chrome`, `permissions.query`, and headless-gap patches (`plugins`/`languages` filled
+   only when empty, WebGL rewritten only for a software renderer). **Why off by default:** against
+   a real browser the layers above already cover detection, and **top-tier sensor WAFs (Akamai-class)
+   detect the injected patches as tampering and fail the challenge** — verified on `m.sh.189.cn`,
+   where injecting the script turns a `412→200` pass into a `412→400` block. nodriver injects
+   nothing for the same reason. Enable it only to fill **headless** fingerprint gaps against simpler
+   detectors (sannysoft etc.).
 
 5. **Strips `Headless` from the user-agent** when actually running headless
    (`HeadlessChrome/x` → `Chrome/x`). A real headful browser's UA is never touched.
