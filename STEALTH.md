@@ -54,6 +54,32 @@ google-chrome --remote-debugging-port=9222 \
 
 then point the server at it with `--browserUrl http://127.0.0.1:9222`.
 
+## Runtime-fix mode (execution-context acquisition)
+
+Because the patch never calls `Runtime.enable`, it must acquire JS execution contexts on
+demand. The mode is selectable with `--stealth-runtime-mode <mode>` (or the
+`REBROWSER_PATCHES_RUNTIME_FIX_MODE` env var):
+
+| Mode | Main-world `window.*` access | Notes |
+| --- | --- | --- |
+| `addBinding` (default) | ✅ yes | Stealthiest. A binding handshake grabs the main-world context. **Self-healing** (see below) so it stays reliable on redirecting SPAs. |
+| `alwaysIsolated` | ❌ no (DOM still works) | Runs everything in an isolated world. Maximally robust + also clears the `mainWorldExecution` detector. Use for the hardest sites if you don't need page globals. |
+| `enableDisable` | ✅ yes | Briefly toggles `Runtime.enable`/`disable` per acquisition. Robust but a momentary Runtime tell. |
+| `off` | n/a | Vanilla puppeteer (no fix). Implied by `--no-stealth`. |
+
+**Main world vs isolated world:** both share the same DOM, so `click`/`fill`/`take_snapshot`/
+`take_screenshot`/`navigate` and DOM reads in `evaluate_script` work identically in every mode.
+The *only* difference is that an isolated world cannot read variables the page's own scripts put on
+`window` (e.g. `window.__NUXT__`). This is unrelated to the MCP's "isolated browser context"
+(cookies/profile) feature.
+
+**Self-healing addBinding:** the default mode is patched to survive fast-redirecting SPAs. If the
+binding handshake races a navigation, it (a) re-acquires a fresh context and retries the evaluate
+when the cached context goes stale, and (b) falls back to a sub-millisecond `enableDisable`
+acquisition — which only happens *after* the page's sensor scripts have already run, so it does not
+leak `Runtime.enable` during bot detection. This keeps full main-world access while being reliable
+on SPA sites (verified on an Akamai-class WAF that 412-challenges then redirects to a Vue SPA).
+
 ## Environment variables (advanced)
 
 The patched puppeteer-core honors the rebrowser env vars. Defaults (stealth on) are stealthy;
@@ -90,6 +116,20 @@ Check the three targets (screenshots land in `./stealth-shots/`):
 
 The script's own `page.evaluate()` round-trips through the patched puppeteer-core, so if the
 Runtime fix were broken, the run would throw rather than silently mislead.
+
+## Challenge-cookie WAFs (Akamai / sensor-JS)
+
+Some WAFs answer the *first* request with a `412`/`429`/`503` whose body **is** the bot-sensor JS.
+The sensor runs, fingerprints the browser, and sets a cookie; a **reload** then returns `200`. This
+is normal — a `412` on arrival is the challenge, not a stealth failure. When testing such a site:
+
+- Start from a **genuinely clean** origin — clearing cookies *and* `localStorage`/`sessionStorage`/
+  cache (a profile restart alone often does not clear them), or you'll measure a stale session.
+- Drive in the **default browser context** (the MCP's `new_page` does this) so the warmed session is
+  shared; a fresh incognito context starts cookie-less and re-challenges.
+- **Reload once** after a short dwell to let the cookie validate.
+
+The fork passes such challenges in connect mode against a real Chrome (verified on `m.sh.189.cn`).
 
 ## Limitations (be honest)
 

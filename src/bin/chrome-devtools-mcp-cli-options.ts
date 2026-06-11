@@ -98,6 +98,13 @@ export const cliOptions = {
       'Apply nodriver-style anti-bot-detection: drop automation launch flags (so navigator.webdriver is false), inject fingerprint evasions into every page, strip "Headless" from the user-agent, and fix the CDP Runtime.enable leak via the patched puppeteer-core. Enabled by default; use --no-stealth for vanilla behavior.',
     default: true,
   },
+  stealthRuntimeMode: {
+    type: 'string',
+    description:
+      'How the patched puppeteer-core acquires JS execution contexts (Runtime.enable leak fix). "addBinding" (default) keeps main-world access but can be flaky on fast-redirecting SPAs; "alwaysIsolated" is more robust on such sites and on hard sensor WAFs (DOM/clicks work, but no page-defined window.* globals); "enableDisable" toggles Runtime per call; "off" disables the fix. Ignored when --no-stealth.',
+    choices: ['addBinding', 'alwaysIsolated', 'enableDisable', 'off'] as const,
+    default: 'addBinding',
+  },
   executablePath: {
     type: 'string',
     description: 'Path to custom Chrome executable.',

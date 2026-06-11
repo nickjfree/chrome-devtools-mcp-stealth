@@ -33,5 +33,34 @@ export function applyStealthEnv(argv: readonly string[] = process.argv): void {
     setDefault('REBROWSER_PATCHES_RUNTIME_FIX_MODE', '0');
     setDefault('REBROWSER_PATCHES_UTILITY_WORLD_NAME', '0');
     setDefault('REBROWSER_PATCHES_SOURCE_URL', '0');
+    return;
   }
+
+  // Optional runtime-fix mode override. `alwaysIsolated` is more robust on
+  // redirecting SPAs / hard sensor WAFs (it acquires the context via
+  // Page.createIsolatedWorld instead of the addBinding CustomEvent handshake,
+  // which can race a redirect) at the cost of main-world `window.*` access.
+  const mode = argValue(argv, '--stealth-runtime-mode');
+  if (mode) {
+    setDefault(
+      'REBROWSER_PATCHES_RUNTIME_FIX_MODE',
+      mode === 'off' ? '0' : mode,
+    );
+  }
+}
+
+/** Reads `--flag value` or `--flag=value` from raw argv (runs before yargs). */
+function argValue(
+  argv: readonly string[],
+  name: string,
+): string | undefined {
+  const eq = argv.find(a => a.startsWith(`${name}=`));
+  if (eq) {
+    return eq.slice(name.length + 1);
+  }
+  const i = argv.indexOf(name);
+  if (i !== -1 && argv[i + 1] && !argv[i + 1]!.startsWith('-')) {
+    return argv[i + 1];
+  }
+  return undefined;
 }

@@ -1,19 +1,29 @@
 diff --git a/node_modules/puppeteer-core/lib/puppeteer/cdp/ExecutionContext.js b/node_modules/puppeteer-core/lib/puppeteer/cdp/ExecutionContext.js
 old mode 100644
 new mode 100755
-index d2cfb72..1ca6b7b
+index d2cfb72..c2e1d87
 --- a/node_modules/puppeteer-core/lib/puppeteer/cdp/ExecutionContext.js
 +++ b/node_modules/puppeteer-core/lib/puppeteer/cdp/ExecutionContext.js
-@@ -83,6 +83,8 @@ export class ExecutionContext extends EventEmitter {
+@@ -83,6 +83,10 @@ export class ExecutionContext extends EventEmitter {
      #client;
      #world;
      #id;
 +    // rebrowser-patches: keep frameId to use later
 +    _frameId;
++    // rebrowser-patches: negative sentinel (-1/-2/-3) for stale-context re-acquire
++    _reSentinel;
      #name;
      #disposables = new DisposableStack();
      constructor(client, contextPayload, world) {
-@@ -93,16 +95,22 @@ export class ExecutionContext extends EventEmitter {
+@@ -90,19 +94,30 @@ export class ExecutionContext extends EventEmitter {
+         this.#client = client;
+         this.#world = world;
+         this.#id = contextPayload.id;
++        // rebrowser-patches: remember the negative sentinel (-1 main / -2 isolated
++        // / -3 worker) so a stale context can be re-acquired after a navigation.
++        if (contextPayload.id < 0) {
++            this._reSentinel = contextPayload.id;
++        }
          if (contextPayload.name) {
              this.#name = contextPayload.name;
          }
@@ -43,7 +53,7 @@ index d2cfb72..1ca6b7b
          clientEmitter.on('Runtime.consoleAPICalled', this.#onConsoleAPI.bind(this));
          clientEmitter.on(CDPSessionEvent.Disconnected, () => {
              this[disposeSymbol]();
-@@ -325,7 +333,181 @@ export class ExecutionContext extends EventEmitter {
+@@ -325,7 +340,250 @@ export class ExecutionContext extends EventEmitter {
      async evaluateHandle(pageFunction, ...args) {
          return await this.#evaluate(false, pageFunction, ...args);
      }
@@ -124,6 +134,44 @@ index d2cfb72..1ca6b7b
 +        process.env['REBROWSER_PATCHES_DEBUG'] && console.log(`[rebrowser-patches][getIsolatedWorld] result:`, createIsolatedWorldResult);
 +        return createIsolatedWorldResult.executionContextId;
 +    }
++    // rebrowser-patches: reliable fallback that reads the *current* contexts via a
++    // sub-millisecond Runtime enable/disable. Used only when the stealthy addBinding
++    // handshake races a redirect/SPA and fails — and it runs after the page's own
++    // sensor scripts have executed, so the brief Runtime toggle is low-risk.
++    async __re__getViaEnableDisable() {
++        let contextId;
++        const handler = ({ context }) => {
++            if (contextId > 0) {
++                return;
++            }
++            if (this.#id === -1) {
++                // main world: prefer the default context of *this* frame
++                if (context.auxData &&
++                    context.auxData['isDefault'] &&
++                    (!this._frameId || context.auxData['frameId'] === this._frameId)) {
++                    contextId = context.id;
++                }
++            }
++            else if (this.#id === -2) {
++                if (this.#name === context.name) {
++                    contextId = context.id;
++                }
++            }
++            else if (this.#id === -3) {
++                contextId = context.id;
++            }
++        };
++        this.#client.on('Runtime.executionContextCreated', handler);
++        try {
++            await this.#client.send('Runtime.enable');
++            await this.#client.send('Runtime.disable');
++        }
++        finally {
++            this.#client.off('Runtime.executionContextCreated', handler);
++        }
++        process.env['REBROWSER_PATCHES_DEBUG'] && console.log(`[rebrowser-patches][getViaEnableDisable] result:`, { contextId });
++        return contextId;
++    }
 +    // rebrowser-patches: get context id if it's missing
 +    async acquireContextId(tryCount = 1) {
 +        if (this.#id > 0) {
@@ -165,6 +213,18 @@ index d2cfb72..1ca6b7b
 +                    }
 +                }
 +                debugError(error);
++            }
++            // rebrowser-patches: the addBinding handshake can race a redirect/SPA and
++            // come back empty. Fall back to the reliable enable/disable acquisition
++            // instead of failing, so main-world access stays intact on such sites.
++            if (!contextId && tryAgain) {
++                try {
++                    contextId = await this.__re__getViaEnableDisable();
++                }
++                catch (error) {
++                    errorMessage = error.message;
++                    debugError(error);
++                }
 +            }
 +        }
 +        else if (fixMode === 'alwaysIsolated') {
@@ -216,12 +276,31 @@ index d2cfb72..1ca6b7b
 +        this.#id = contextId;
 +    }
      async #evaluate(returnByValue, pageFunction, ...args) {
-+        // rebrowser-patches: context id is missing, acquire it and try again
++        // rebrowser-patches: acquire-on-demand + self-heal if the cached context goes
++        // stale after a navigation/redirect (common on SPAs).
++        return await this.#evaluateAttempt(returnByValue, pageFunction, args, 0);
++    }
++    async #evaluateAttempt(returnByValue, pageFunction, args, attempt) {
 +        if (this.#id < 0) {
 +            await this.acquireContextId();
-+            // @ts-ignore
-+            return this.#evaluate(returnByValue, pageFunction, ...args);
 +        }
++        try {
++            return await this.#evaluateInner(returnByValue, pageFunction, ...args);
++        }
++        catch (error) {
++            // Cached context destroyed by a navigation — re-acquire a fresh one and retry.
++            if (this._reSentinel !== undefined &&
++                attempt < 2 &&
++                error instanceof Error &&
++                /context was destroyed|Cannot find context|Inspected target navigated|No context with given id/i.test(error.message)) {
++                process.env['REBROWSER_PATCHES_DEBUG'] && console.log(`[rebrowser-patches][evaluate] stale context, re-acquiring (attempt ${attempt + 1})`);
++                this.#id = this._reSentinel;
++                return await this.#evaluateAttempt(returnByValue, pageFunction, args, attempt + 1);
++            }
++            throw error;
++        }
++    }
++    async #evaluateInner(returnByValue, pageFunction, ...args) {
          const sourceUrlComment = getSourceUrlComment(getSourcePuppeteerURLIfAvailable(pageFunction)?.toString() ??
              PuppeteerURL.INTERNAL_URL);
          if (isString(pageFunction)) {

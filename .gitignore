@@ -154,3 +154,7 @@ _research/
 
 # Stealth verification screenshots
 stealth-shots/
+
+# stray local test scripts
+_*.mjs
+_*.py
