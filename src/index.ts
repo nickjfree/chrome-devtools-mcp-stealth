@@ -137,6 +137,7 @@ export async function createMcpServer(
             viaCli: serverArgs.viaCli,
             blocklist,
             allowlist,
+            stealth: serverArgs.stealth,
           });
 
     if (context?.browser !== browser) {
@@ -148,6 +149,7 @@ export async function createMcpServer(
           (blocklist && blocklist.length > 0) ||
           (allowlist && allowlist.length > 0),
         ),
+        stealth: serverArgs.stealth,
       });
       await updateRoots();
     }

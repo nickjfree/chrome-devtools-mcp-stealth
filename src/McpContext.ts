@@ -25,6 +25,7 @@ import {
   type UncaughtError,
 } from './PageCollector.js';
 import {ServiceWorkerConsoleCollector} from './ServiceWorkerCollector.js';
+import {applyStealthToPage, cleanHeadlessUserAgent} from './stealth/evasions.js';
 import {
   Locator,
   PredefinedNetworkConditions,
@@ -66,6 +67,8 @@ interface McpContextOptions {
   performanceCrux: boolean;
   // Whether allowlist/blocklist is configured.
   hasNetworkBlockOrAllowlist?: boolean;
+  // Whether to apply nodriver-style stealth to every page (JS evasions + UA fix).
+  stealth?: boolean;
 }
 
 const DEFAULT_TIMEOUT = 5_000;
@@ -528,6 +531,23 @@ export class McpContext implements Context {
     return mcpPage;
   }
 
+  /**
+   * Registers the fingerprint-evasion bundle on a page and strips the "Headless"
+   * marker from its user-agent (only when actually running headless, so a real
+   * headful browser's UA is never touched). No-op unless stealth is enabled.
+   */
+  async #applyStealth(page: Page): Promise<void> {
+    if (!this.#options.stealth) {
+      return;
+    }
+    await applyStealthToPage(page);
+    const realUserAgent = await this.browser.userAgent();
+    const cleaned = cleanHeadlessUserAgent(realUserAgent);
+    if (cleaned !== realUserAgent) {
+      await page.setUserAgent({userAgent: cleaned});
+    }
+  }
+
   #getSelectedMcpPage(): McpPage {
     return this.#getMcpPage(this.getSelectedPptrPage());
   }
@@ -623,6 +643,11 @@ export class McpContext implements Context {
         // We emulate a focused page for all pages to support multi-agent workflows.
         void page.emulateFocusedPage(true).catch(error => {
           this.logger?.('Error turning on focused page emulation', error);
+        });
+        // Apply nodriver-style stealth (JS evasions + headless UA fix) so every
+        // page looks like a real browser. No-op unless stealth is enabled.
+        void this.#applyStealth(page).catch(error => {
+          this.logger?.('Error applying stealth to page', error);
         });
       }
       mcpPage.isolatedContextName = isolatedContextNames.get(page);

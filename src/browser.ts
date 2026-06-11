@@ -10,6 +10,10 @@ import os from 'node:os';
 import path from 'node:path';
 
 import {logger} from './logger.js';
+import {
+  STEALTH_CHROME_ARGS,
+  STEALTH_IGNORE_DEFAULT_ARGS,
+} from './stealth/args.js';
 import type {
   Browser,
   ChromeReleaseChannel,
@@ -157,6 +161,8 @@ interface McpLaunchOptions {
   };
   chromeArgs?: string[];
   ignoreDefaultChromeArgs?: string[];
+  /** Apply nodriver-style launch hardening (stealth flags + drop --enable-automation). */
+  stealth?: boolean;
   devtools: boolean;
   enableExtensions?: boolean;
   viaCli?: boolean;
@@ -205,9 +211,19 @@ export async function launch(options: McpLaunchOptions): Promise<Browser> {
   const args: LaunchOptions['args'] = [
     ...(options.chromeArgs ?? []),
     '--hide-crash-restore-bubble',
+    ...(options.stealth ? STEALTH_CHROME_ARGS : []),
   ];
-  const ignoreDefaultArgs: LaunchOptions['ignoreDefaultArgs'] =
+  let ignoreDefaultArgs: LaunchOptions['ignoreDefaultArgs'] =
     options.ignoreDefaultChromeArgs ?? false;
+  if (options.stealth) {
+    // Drop Chrome's automation-advertising defaults (e.g. --enable-automation,
+    // which forces navigator.webdriver=true) while preserving any args the user
+    // explicitly asked to ignore.
+    const userIgnored = Array.isArray(ignoreDefaultArgs) ? ignoreDefaultArgs : [];
+    ignoreDefaultArgs = [
+      ...new Set([...userIgnored, ...STEALTH_IGNORE_DEFAULT_ARGS]),
+    ];
+  }
 
   if (headless) {
     args.push('--screen-info={3840x2160}');

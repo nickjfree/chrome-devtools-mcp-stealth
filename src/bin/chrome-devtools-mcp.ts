@@ -10,6 +10,8 @@ process.title = 'chrome-devtools-mcp';
 
 import {version} from 'node:process';
 
+import {applyStealthEnv} from '../stealth/env.js';
+
 const [major, minor] = version.substring(1).split('.').map(Number);
 
 if (major === 20 && minor < 19) {
@@ -32,5 +34,8 @@ if (major < 20) {
   );
   process.exit(1);
 }
+
+// Configure the patched puppeteer-core before it is imported by the server.
+applyStealthEnv();
 
 await import('./chrome-devtools-mcp-main.js');

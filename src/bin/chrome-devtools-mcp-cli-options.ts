@@ -92,6 +92,12 @@ export const cliOptions = {
     description: 'Whether to run in headless (no UI) mode.',
     default: false,
   },
+  stealth: {
+    type: 'boolean',
+    description:
+      'Apply nodriver-style anti-bot-detection: drop automation launch flags (so navigator.webdriver is false), inject fingerprint evasions into every page, strip "Headless" from the user-agent, and fix the CDP Runtime.enable leak via the patched puppeteer-core. Enabled by default; use --no-stealth for vanilla behavior.',
+    default: true,
+  },
   executablePath: {
     type: 'string',
     description: 'Path to custom Chrome executable.',

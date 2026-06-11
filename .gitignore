@@ -151,3 +151,6 @@ log.txt
 .DS_Store
 # Local stealth-fork reference clones (nodriver, upstream)
 _research/
+
+# Stealth verification screenshots
+stealth-shots/
