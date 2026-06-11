@@ -225,6 +225,15 @@ const DEFAULT_FACTORY: TargetUniverseFactoryFn = async (page: Page) => {
   });
 
   const session = await page.createCDPSession();
+  // The DevTools universe enables the Debugger domain on this session, which
+  // means a `debugger;` statement in page scripts pauses — and freezes — the
+  // page. Anti-bot sensors weaponize this (e.g. m.sh.189.cn loops `debugger;`),
+  // and `setSkipAllPauses` (see SKIP_ALL_PAUSES) does not reliably skip
+  // `debugger;` statements, so immediately resume on any pause. We never want to
+  // pause this session anyway.
+  session.on('Debugger.paused', () => {
+    void session.send('Debugger.resume').catch(() => {});
+  });
   const connection = new PuppeteerDevToolsConnection(session);
 
   const targetManager = universe.context.get(DevTools.TargetManager);
