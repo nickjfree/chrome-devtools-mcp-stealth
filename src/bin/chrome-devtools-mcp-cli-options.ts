@@ -98,6 +98,12 @@ export const cliOptions = {
       'Apply nodriver-style anti-bot-detection: drop automation launch flags (so navigator.webdriver is false), inject fingerprint evasions into every page, strip "Headless" from the user-agent, and fix the CDP Runtime.enable leak via the patched puppeteer-core. Enabled by default; use --no-stealth for vanilla behavior.',
     default: true,
   },
+  stealthEvasions: {
+    type: 'boolean',
+    description:
+      'Inject JS fingerprint evasions (navigator.webdriver, plugins, WebGL, etc.) into every page. On by default; use --no-stealth-evasions for a nodriver-style "inject nothing" approach that some top-tier sensor WAFs prefer (the launch-flag and Runtime.enable-leak fixes still apply). Ignored when --no-stealth.',
+    default: true,
+  },
   stealthRuntimeMode: {
     type: 'string',
     description:

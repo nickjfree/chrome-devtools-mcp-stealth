@@ -150,6 +150,7 @@ export async function createMcpServer(
           (allowlist && allowlist.length > 0),
         ),
         stealth: serverArgs.stealth,
+        stealthEvasions: serverArgs.stealthEvasions,
       });
       await updateRoots();
     }

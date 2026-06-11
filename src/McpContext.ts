@@ -26,11 +26,13 @@ import {
 } from './PageCollector.js';
 import {ServiceWorkerConsoleCollector} from './ServiceWorkerCollector.js';
 import {applyStealthToPage, cleanHeadlessUserAgent} from './stealth/evasions.js';
+import {grantStealthPermissions} from './stealth/permissions.js';
 import {
   Locator,
   PredefinedNetworkConditions,
   type Browser,
   type BrowserContext,
+  type CDPSession,
   type ConsoleMessage,
   type HTTPRequest,
   type Page,
@@ -69,6 +71,8 @@ interface McpContextOptions {
   hasNetworkBlockOrAllowlist?: boolean;
   // Whether to apply nodriver-style stealth to every page (JS evasions + UA fix).
   stealth?: boolean;
+  // Whether to inject the JS fingerprint-evasion bundle (subset of stealth).
+  stealthEvasions?: boolean;
 }
 
 const DEFAULT_TIMEOUT = 5_000;
@@ -107,6 +111,8 @@ export class McpContext implements Context {
 
   #locatorClass: typeof Locator;
   #options: McpContextOptions;
+  // Long-lived CDP session that holds the stealth permission grants attached.
+  #permissionSession?: CDPSession;
   #heapSnapshotManager = new HeapSnapshotManager();
   #roots: Root[] | undefined = undefined;
 
@@ -149,6 +155,11 @@ export class McpContext implements Context {
   }
 
   async #init() {
+    // Pre-grant permissions so a geolocation/notification prompt can't hang a
+    // page. The session must stay attached for the grant to persist.
+    if (this.#options.stealth) {
+      this.#permissionSession = await grantStealthPermissions(this.browser);
+    }
     const pages = await this.createPagesSnapshot();
     const workers = await this.createExtensionServiceWorkersSnapshot();
     await this.#networkCollector.init(pages);
@@ -158,6 +169,8 @@ export class McpContext implements Context {
   }
 
   dispose() {
+    void this.#permissionSession?.detach().catch(() => {});
+    this.#permissionSession = undefined;
     this.#networkCollector.dispose();
     this.#consoleCollector.dispose();
     this.#devtoolsUniverseManager.dispose();
@@ -540,7 +553,11 @@ export class McpContext implements Context {
     if (!this.#options.stealth) {
       return;
     }
-    await applyStealthToPage(page);
+    // The JS evasion bundle can be disabled (--no-stealth-evasions) for a
+    // nodriver-style "inject nothing" approach; the UA fix below still applies.
+    if (this.#options.stealthEvasions !== false) {
+      await applyStealthToPage(page);
+    }
     const realUserAgent = await this.browser.userAgent();
     const cleaned = cleanHeadlessUserAgent(realUserAgent);
     if (cleaned !== realUserAgent) {

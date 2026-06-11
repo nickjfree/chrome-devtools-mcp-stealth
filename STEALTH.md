@@ -6,7 +6,7 @@ onto its Puppeteer stack. Stealth is **on by default**; pass `--no-stealth` for 
 
 ## What it does
 
-Four layers, in rough order of importance:
+Five layers, in rough order of importance:
 
 1. **Drops the automation launch flags** ([src/stealth/args.ts](src/stealth/args.ts)).
    Puppeteer launches Chrome with `--enable-automation`, which forces
@@ -24,13 +24,21 @@ Four layers, in rough order of importance:
    of enabling the Runtime domain globally. Applied on every install through `patch-package`
    (`postinstall`). **Works on both the launch and the connect paths.**
 
-3. **Injects fingerprint evasions** ([src/stealth/evasions.ts](src/stealth/evasions.ts)) into
+3. **Pre-grants permissions** ([src/stealth/permissions.ts](src/stealth/permissions.ts)) —
+   nodriver's `grant_all_permissions`. Sites that gate content on a permission (geolocation is
+   common — e.g. a telecom/maps SPA) otherwise pop a prompt that, under automation, nobody clicks,
+   so the page **hangs**. Granting geolocation/notifications/etc. up-front (paired with the 0,0
+   geolocation override) lets the API resolve immediately with no blocking prompt. **Launch + connect.**
+
+4. **Injects fingerprint evasions** ([src/stealth/evasions.ts](src/stealth/evasions.ts)) into
    every page via `Page.addScriptToEvaluateOnNewDocument`: `navigator.webdriver`, `window.chrome`,
    `permissions.query`, and headless-only gaps (`plugins`/`languages` filled only when empty,
    WebGL vendor/renderer rewritten only when it reports a software renderer). Consistency-preserving
    by design, so it is safe against a real browser over CDP. **Works on launch and connect.**
+   Disable with `--no-stealth-evasions` for a nodriver-style "inject nothing" approach (some
+   top-tier sensor WAFs prefer it; the other four layers still apply).
 
-4. **Strips `Headless` from the user-agent** when actually running headless
+5. **Strips `Headless` from the user-agent** when actually running headless
    (`HeadlessChrome/x` → `Chrome/x`). A real headful browser's UA is never touched.
 
 ## Usage
