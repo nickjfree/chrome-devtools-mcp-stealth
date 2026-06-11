@@ -25,8 +25,13 @@ export class PuppeteerDevToolsConnection
     string,
     puppeteer.Handler<unknown>
   >();
+  // When true, the Debugger domain is neutered: `Debugger.*` commands are not
+  // forwarded (so the domain never enables) and `Debugger.*` events are dropped.
+  // This defeats anti-bot `debugger;` traps that would otherwise pause the page.
+  readonly #neuterDebugger: boolean;
 
-  constructor(session: puppeteer.CDPSession) {
+  constructor(session: puppeteer.CDPSession, neuterDebugger = false) {
+    this.#neuterDebugger = neuterDebugger;
     this.#connection = session.connection()!;
 
     session.on(
@@ -53,6 +58,11 @@ export class PuppeteerDevToolsConnection
       throw new Error(
         'Attempting to send on the root session. This must not happen',
       );
+    }
+    if (this.#neuterDebugger && (method as string).startsWith('Debugger.')) {
+      // Pretend the command succeeded without enabling the Debugger domain.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return Promise.resolve({result: {}} as any);
     }
     const session = this.#connection.session(sessionId);
     if (!session) {
@@ -99,7 +109,8 @@ export class PuppeteerDevToolsConnection
     if (
       typeof type === 'string' &&
       type !== CDPSessionEvent.SessionAttached &&
-      type !== CDPSessionEvent.SessionDetached
+      type !== CDPSessionEvent.SessionDetached &&
+      !(this.#neuterDebugger && type.startsWith('Debugger.'))
     ) {
       this.#observers.forEach(observer =>
         observer.onEvent({

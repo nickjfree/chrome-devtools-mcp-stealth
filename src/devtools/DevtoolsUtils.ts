@@ -211,7 +211,10 @@ export class UniverseManager {
   };
 }
 
-const DEFAULT_FACTORY: TargetUniverseFactoryFn = async (page: Page) => {
+const createTargetUniverse = async (
+  page: Page,
+  disableDebugger: boolean,
+): Promise<TargetUniverse> => {
   const settingStorage = new DevTools.Common.Settings.SettingsStorage({});
   const universe = new DevTools.Foundation.Universe.Universe({
     settingsCreationOptions: {
@@ -225,16 +228,17 @@ const DEFAULT_FACTORY: TargetUniverseFactoryFn = async (page: Page) => {
   });
 
   const session = await page.createCDPSession();
-  // The DevTools universe enables the Debugger domain on this session, which
-  // means a `debugger;` statement in page scripts pauses — and freezes — the
-  // page. Anti-bot sensors weaponize this (e.g. m.sh.189.cn loops `debugger;`),
-  // and `setSkipAllPauses` (see SKIP_ALL_PAUSES) does not reliably skip
-  // `debugger;` statements, so immediately resume on any pause. We never want to
-  // pause this session anyway.
+  // Belt-and-suspenders: if a Debugger pause ever slips through, resume it so an
+  // anti-bot `debugger;` trap can't freeze the page. We never pause this session.
   session.on('Debugger.paused', () => {
     void session.send('Debugger.resume').catch(() => {});
   });
-  const connection = new PuppeteerDevToolsConnection(session);
+  // Stealth: neuter the Debugger domain at the connection level so the DevTools
+  // DebuggerModel never actually enables it. Anti-bot sensors weaponize
+  // `debugger;` statements (m.sh.189.cn loops `debugger;` 128x/load) which, with
+  // Debugger attached, pause and freeze the page. Trade-off: console-error stack
+  // traces are not symbolized while stealth is on.
+  const connection = new PuppeteerDevToolsConnection(session, disableDebugger);
 
   const targetManager = universe.context.get(DevTools.TargetManager);
 
@@ -255,6 +259,13 @@ const DEFAULT_FACTORY: TargetUniverseFactoryFn = async (page: Page) => {
   );
   return {target, universe, session};
 };
+
+const DEFAULT_FACTORY: TargetUniverseFactoryFn = page =>
+  createTargetUniverse(page, false);
+
+/** Stealth factory: no Debugger domain, so `debugger;` traps can't freeze pages. */
+export const STEALTH_FACTORY: TargetUniverseFactoryFn = page =>
+  createTargetUniverse(page, true);
 
 // We don't want to pause any DevTools universe session ever on the MCP side.
 //
@@ -482,12 +493,17 @@ export async function createStackTrace(
   devTools: TargetUniverse,
   rawStackTrace: Protocol.Runtime.StackTrace,
   targetId: string | undefined,
-): Promise<DevTools.StackTrace.StackTrace.StackTrace> {
+): Promise<DevTools.StackTrace.StackTrace.StackTrace | undefined> {
   const targetManager = devTools.universe.context.get(DevTools.TargetManager);
   const target = targetId
     ? targetManager.targetById(targetId) || devTools.target
     : devTools.target;
   const model = target.model(DevTools.DebuggerModel) as DevTools.DebuggerModel;
+  // The DebuggerModel is disabled under stealth (see STEALTH_FACTORY); without
+  // it we cannot symbolize the stack trace, so skip it gracefully.
+  if (!model) {
+    return undefined;
+  }
 
   // DevTools doesn't wait for source maps to attach before building a stack trace, rather it'll send
   // an update event once a source map was attached and the stack trace retranslated. This doesn't

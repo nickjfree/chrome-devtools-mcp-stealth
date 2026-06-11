@@ -13,6 +13,7 @@ import {fileURLToPath, pathToFileURL} from 'node:url';
 import type {TargetUniverse} from './devtools/DevtoolsUtils.js';
 import {
   overrideDevToolsGlobals,
+  STEALTH_FACTORY,
   UniverseManager,
 } from './devtools/DevtoolsUtils.js';
 import {HeapSnapshotManager} from './HeapSnapshotManager.js';
@@ -151,7 +152,12 @@ export class McpContext implements Context {
     this.#serviceWorkerConsoleCollector = new ServiceWorkerConsoleCollector(
       this.browser,
     );
-    this.#devtoolsUniverseManager = new UniverseManager(this.browser);
+    this.#devtoolsUniverseManager = new UniverseManager(
+      this.browser,
+      // Stealth: disable the DevTools Debugger domain so anti-bot `debugger;`
+      // traps can't freeze the page (loses console-error stack symbolization).
+      options.stealth ? STEALTH_FACTORY : undefined,
+    );
   }
 
   async #init() {
